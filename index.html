@@ -1244,15 +1244,37 @@
       let currentUser = null;
 
       function getUsers() {
+        let raw;
         try {
-          return JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
+          raw = localStorage.getItem(STORE_KEY);
         } catch (e) {
-          localStorage.removeItem(STORE_KEY);
+          // localStorage may be unavailable (private mode, disabled cookies).
+          console.error("lenzShop: localStorage o'qib bo'lmadi", e);
+          return {};
+        }
+        try {
+          return JSON.parse(raw || "{}");
+        } catch (e) {
+          // Stored value is corrupted; log before discarding so the failure
+          // is not swallowed silently.
+          console.error("lenzShop: saqlangan foydalanuvchilar buzilgan, tozalanmoqda", e);
+          try {
+            localStorage.removeItem(STORE_KEY);
+          } catch (removeErr) {
+            console.error("lenzShop: buzilgan ma'lumotni tozalab bo'lmadi", removeErr);
+          }
           return {};
         }
       }
       function saveUsers(u) {
-        localStorage.setItem(STORE_KEY, JSON.stringify(u));
+        try {
+          localStorage.setItem(STORE_KEY, JSON.stringify(u));
+        } catch (e) {
+          // Quota exceeded or storage unavailable. Propagate so the caller can
+          // surface the failure to the user instead of failing silently.
+          console.error("lenzShop: foydalanuvchilarni saqlab bo'lmadi", e);
+          throw e;
+        }
       }
 
       function doLogin() {
@@ -1307,7 +1329,13 @@
         }
 
         users[uname] = { email: email, password: pass, createdAt: Date.now() };
-        saveUsers(users);
+        try {
+          saveUsers(users);
+        } catch (e) {
+          err.textContent = "Ma'lumotni saqlab bo'lmadi, brauzer sozlamalarini tekshiring";
+          err.style.display = "block";
+          return;
+        }
         currentUser = { uname, email };
         showSuccess(uname);
       }
@@ -1320,7 +1348,13 @@
       }
 
       function enterMain() {
-        localStorage.setItem("lenzSession", currentUser.uname);
+        try {
+          localStorage.setItem("lenzSession", currentUser.uname);
+        } catch (e) {
+          // Session persistence is best-effort; the user stays logged in for
+          // this page load even if it fails, but don't hide the error.
+          console.error("lenzShop: sessiyani saqlab bo'lmadi", e);
+        }
         document.getElementById("loginPage").classList.remove("active");
         document.getElementById("mainPage").classList.add("active");
         document.getElementById("userDisplay").textContent = currentUser.uname;
@@ -1330,7 +1364,11 @@
       }
 
       function doLogout() {
-        localStorage.removeItem("lenzSession");
+        try {
+          localStorage.removeItem("lenzSession");
+        } catch (e) {
+          console.error("lenzShop: sessiyani tozalab bo'lmadi", e);
+        }
         currentUser = null;
         cart = [];
         checked = new Set();
@@ -1566,8 +1604,9 @@
 
       // ─── AUTO LOGIN ──────────────────────────────────────────────────────
       (function () {
-        const savedUname = localStorage.getItem("lenzSession");
-        if (savedUname) {
+        try {
+          const savedUname = localStorage.getItem("lenzSession");
+          if (!savedUname) return;
           const users = getUsers();
           if (users[savedUname]) {
             currentUser = { uname: savedUname, email: users[savedUname].email };
@@ -1575,6 +1614,9 @@
           } else {
             localStorage.removeItem("lenzSession");
           }
+        } catch (e) {
+          // Never let auto-login break initial page render.
+          console.error("lenzShop: avto-login amalga oshmadi", e);
         }
       })();
 
