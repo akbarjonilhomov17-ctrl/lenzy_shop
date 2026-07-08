@@ -980,6 +980,7 @@
     <!-- Toast -->
     <div class="toast" id="toast"></div>
 
+    <script src="src/lenzyLogic.js"></script>
     <script>
       // ─── DATA ───────────────────────────────────────────────────────────
       const TELEGRAM_USERNAME = "lenzy_shopbot"; // Telegram username (@ belgisisiz)
@@ -1244,12 +1245,11 @@
       let currentUser = null;
 
       function getUsers() {
-        try {
-          return JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
-        } catch (e) {
+        const parsed = LenzyLogic.parseUsers(localStorage.getItem(STORE_KEY));
+        if (!parsed.ok) {
           localStorage.removeItem(STORE_KEY);
-          return {};
         }
+        return parsed.users;
       }
       function saveUsers(u) {
         localStorage.setItem(STORE_KEY, JSON.stringify(u));
@@ -1260,19 +1260,13 @@
         const pass = document.getElementById("loginPass").value;
         const err = document.getElementById("err1");
         err.style.display = "none";
-        if (!uname || !pass) {
-          err.textContent = "Username va parolni kiriting";
+        const result = LenzyLogic.validateLogin(uname, pass, getUsers());
+        if (!result.ok) {
+          err.textContent = result.error;
           err.style.display = "block";
           return;
         }
-        const users = getUsers();
-        const user = users[uname];
-        if (!user || user.password !== pass) {
-          err.textContent = "Username yoki parol noto'g'ri";
-          err.style.display = "block";
-          return;
-        }
-        currentUser = { uname, email: user.email };
+        currentUser = result.user;
         enterMain();
       }
 
@@ -1283,25 +1277,10 @@
         const err = document.getElementById("errReg");
         err.style.display = "none";
 
-        if (!email || !uname || !pass) {
-          err.textContent = "Barcha maydonlarni to'ldiring";
-          err.style.display = "block";
-          return;
-        }
-        if (!email.includes("@")) {
-          err.textContent = "Email noto'g'ri formatda";
-          err.style.display = "block";
-          return;
-        }
-        if (pass.length < 6) {
-          err.textContent = "Parol kamida 6 ta belgi bo'lsin";
-          err.style.display = "block";
-          return;
-        }
-
         const users = getUsers();
-        if (users[uname]) {
-          err.textContent = "Bu username band, boshqa nom tanlang";
+        const result = LenzyLogic.validateRegister(email, uname, pass, users);
+        if (!result.ok) {
+          err.textContent = result.error;
           err.style.display = "block";
           return;
         }
@@ -1365,11 +1344,12 @@
       let checked = new Set();
 
       function addToCart(prod) {
-        if (cart.find((c) => c.id === prod.id)) {
+        const result = LenzyLogic.addToCart(cart, prod);
+        if (!result.added) {
           showToast("Allaqachon savatda! 🛒");
           return;
         }
-        cart.push(prod);
+        cart = result.cart;
         updateCartUI();
         showToast(`${prod.name} savatga qo'shildi ✅`);
       }
@@ -1417,18 +1397,14 @@
           })
           .join("");
 
-        const total = cart.reduce(
-          (s, p) => (checked.has(p.id) ? s + p.price : s),
-          0,
-        );
+        const total = LenzyLogic.computeTotal(cart, checked);
         document.getElementById("cartTotal").textContent =
-          `$${total.toFixed(2)}`;
+          LenzyLogic.formatPrice(total);
         document.getElementById("payBtn").disabled = checked.size === 0;
       }
 
       function toggleCheck(id) {
-        if (checked.has(id)) checked.delete(id);
-        else checked.add(id);
+        checked = LenzyLogic.toggleCheck(checked, id);
         updateCartUI();
       }
 
@@ -1488,7 +1464,7 @@
       <div class="prod-img">${iconHtml}</div>
       <div class="prod-info">
         <div class="prod-name">${p.name}</div>
-        <div class="prod-price">${p.qty || "$" + p.price.toFixed(2)}</div>
+        <div class="prod-price">${LenzyLogic.displayPrice(p)}</div>
         <button class="prod-buy" onclick='addToCart(${JSON.stringify(p)})'>🛒 Sotib olish</button>
       </div>
     </div>
