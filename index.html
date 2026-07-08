@@ -969,7 +969,14 @@
           usulini tushuntirib, mahsulotni jo'nataman.
         </p>
         <div class="modal-btns">
-          <a class="btn-tg" id="tgLink" href="#" target="_blank">✈️ Telegram</a>
+          <a
+            class="btn-tg"
+            id="tgLink"
+            href="#"
+            target="_blank"
+            rel="noopener noreferrer"
+            >✈️ Telegram</a
+          >
           <button class="btn-cancel" onclick="closePayModal()">
             Bekor qilish
           </button>
@@ -1255,7 +1262,21 @@
         localStorage.setItem(STORE_KEY, JSON.stringify(u));
       }
 
-      function doLogin() {
+      function randomSalt() {
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        return Array.from(bytes)
+          .map((b) => b.toString(16).padStart(2, "0"))
+          .join("");
+      }
+      async function hashPassword(password, salt) {
+        const data = new TextEncoder().encode(salt + ":" + password);
+        const digest = await crypto.subtle.digest("SHA-256", data);
+        return Array.from(new Uint8Array(digest))
+          .map((b) => b.toString(16).padStart(2, "0"))
+          .join("");
+      }
+
+      async function doLogin() {
         const uname = document.getElementById("loginUser").value.trim();
         const pass = document.getElementById("loginPass").value;
         const err = document.getElementById("err1");
@@ -1267,7 +1288,22 @@
         }
         const users = getUsers();
         const user = users[uname];
-        if (!user || user.password !== pass) {
+        let ok = false;
+        if (user && user.passwordHash && user.salt) {
+          ok = (await hashPassword(pass, user.salt)) === user.passwordHash;
+        } else if (user && typeof user.password === "string") {
+          // Migrate legacy plaintext credentials to a salted hash on login.
+          ok = user.password === pass;
+          if (ok) {
+            const salt = randomSalt();
+            user.salt = salt;
+            user.passwordHash = await hashPassword(pass, salt);
+            delete user.password;
+            users[uname] = user;
+            saveUsers(users);
+          }
+        }
+        if (!ok) {
           err.textContent = "Username yoki parol noto'g'ri";
           err.style.display = "block";
           return;
@@ -1276,7 +1312,7 @@
         enterMain();
       }
 
-      function doRegister() {
+      async function doRegister() {
         const email = document.getElementById("regEmail").value.trim();
         const uname = document.getElementById("regUser").value.trim();
         const pass = document.getElementById("regPass").value;
@@ -1306,7 +1342,14 @@
           return;
         }
 
-        users[uname] = { email: email, password: pass, createdAt: Date.now() };
+        const salt = randomSalt();
+        const passwordHash = await hashPassword(pass, salt);
+        users[uname] = {
+          email: email,
+          salt: salt,
+          passwordHash: passwordHash,
+          createdAt: Date.now(),
+        };
         saveUsers(users);
         currentUser = { uname, email };
         showSuccess(uname);
